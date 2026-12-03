@@ -31,6 +31,13 @@ class Object_Cache extends Root {
 	const STALE_MARKER_FILE = '.litespeed_oc_stale';
 
 	/**
+	 * Expiry for a rewrite that keeps the key's remaining TTL (incr/decr). Redis only; Memcached stores it without expiry.
+	 *
+	 * @since 7.9.5
+	 */
+	const KEEP_TTL = -1;
+
+	/**
 	 * Whether this request already left the stale marker.
 	 *
 	 * @since 7.9.4
@@ -847,6 +854,10 @@ class Object_Cache extends Root {
 
 		if ( 'Redis' === $this->_oc_driver ) {
 			try {
+				if ( self::KEEP_TTL === $ttl ) {
+					// TTL is -1 (none) or -2 (gone) when there is nothing to keep.
+					$ttl = (int) $this->_conn->ttl( $key );
+				}
 				$options = ( $ttl > 0 ) ? [ 'ex' => $ttl ] : [];
 				if ( 'set' !== $method ) {
 					$options[] = 'add' === $method ? 'nx' : 'xx';
@@ -859,7 +870,7 @@ class Object_Cache extends Root {
 			}
 		} else {
 			// Memcached treats expirations above 30 days as Unix timestamps.
-			$res = $this->_conn->$method( $key, $data, $ttl > 30 * DAY_IN_SECONDS ? time() + $ttl : $ttl );
+			$res = $this->_conn->$method( $key, $data, $ttl > 30 * DAY_IN_SECONDS ? time() + $ttl : max( 0, $ttl ) );
 			// Only an unreachable server leaves skipped writes; a refused item (e.g. too large) must not flush the backend.
 			if ( false === $res && $this->_mem_unreachable() ) {
 				$this->_mark_stale();

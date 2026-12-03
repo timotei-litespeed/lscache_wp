@@ -741,7 +741,7 @@ class WP_Object_Cache {
 			$cache_val = 0;
 		}
 
-		$this->set( $key, $cache_val, $group );
+		$this->set( $key, $cache_val, $group, \LiteSpeed\Object_Cache::KEEP_TTL );
 
 		return $cache_val;
 	}
