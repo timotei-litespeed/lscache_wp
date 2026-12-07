@@ -148,6 +148,13 @@ class Img_Optm extends Base {
 	private $_sizes_skipped = [];
 
 	/**
+	 * Images kept out of optimization: attachment `ids`, file `names` and file-name regex `patterns`.
+	 *
+	 * @var array
+	 */
+	private $_excludes = [];
+
+	/**
 	 * Media class instance.
 	 *
 	 * @var Media
@@ -194,6 +201,16 @@ class Img_Optm extends Base {
 
 		// Allow users to ignore custom sizes.
 		$this->_sizes_skipped = apply_filters( 'litespeed_imgoptm_sizes_skipped', $this->conf( Base::O_IMG_OPTM_SIZES_SKIPPED ) );
+
+		// Allow users to keep chosen images out of optimization (original and WebP/AVIF), by attachment ID, file name or file-name regex.
+		$this->_excludes = wp_parse_args(
+			apply_filters( 'litespeed_imgoptm_excludes', [] ),
+			[
+				'ids'      => [],
+				'names'    => [],
+				'patterns' => [],
+			]
+		);
 	}
 
 	/**

@@ -34,6 +34,11 @@ trait Img_Optm_Send {
 			return;
 		}
 
+		if ( $this->_is_excluded( $post_id, $meta_value ) ) {
+			self::debug( 'bypass excluded image: pid ' . $post_id );
+			return;
+		}
+
 		// Load gathered images
 		if ( ! $this->_existed_src_list ) {
 			// To aavoid extra query when recalling this function
@@ -246,6 +251,10 @@ trait Img_Optm_Send {
 				if ( ! $meta_value ) {
 					continue;
 				}
+				if ( $this->_is_excluded( $v->post_id, $meta_value ) ) {
+					self::debug2( 'bypass excluded image: pid ' . $v->post_id );
+					continue;
+				}
 				$meta_value['file'] = wp_normalize_path( $meta_value['file'] );
 				$basedir            = $this->wp_upload_dir['basedir'] . '/';
 				if ( strpos( $meta_value['file'], $basedir ) === 0 ) {
@@ -308,6 +317,46 @@ trait Img_Optm_Send {
 	private function _finished_running() {
 		$this->_summary['is_running'] = 0;
 		self::save_summary();
+	}
+
+	/**
+	 * Check if an attachment is kept out of image optimization.
+	 *
+	 * Matches the `litespeed_imgoptm_excludes` lists against the attachment ID and its
+	 * file name; for big images WordPress scaled down, the pre-scaling name counts too.
+	 * Names match case-insensitively; patterns are full regexes with delimiters and flags.
+	 * An excluded attachment gets no optimized original and no WebP/AVIF copy, for any size.
+	 *
+	 * @since 8.0
+	 * @access private
+	 * @param int   $post_id    The attachment ID.
+	 * @param array $meta_value The attachment metadata.
+	 * @return bool Whether the attachment is excluded.
+	 */
+	private function _is_excluded( $post_id, $meta_value ) {
+		if ( in_array( (int) $post_id, array_map( 'intval', (array) $this->_excludes['ids'] ), true ) ) {
+			return true;
+		}
+
+		$names = [ wp_basename( $meta_value['file'] ) ];
+		if ( ! empty( $meta_value['original_image'] ) ) {
+			$names[] = wp_basename( $meta_value['original_image'] );
+		}
+
+		if ( array_intersect( array_map( 'strtolower', $names ), array_map( 'strtolower', (array) $this->_excludes['names'] ) ) ) {
+			return true;
+		}
+
+		// Patterns see the name as stored; add the `i` flag for case-insensitive matching.
+		foreach ( (array) $this->_excludes['patterns'] as $pattern ) {
+			foreach ( $names as $name ) {
+				if ( preg_match( $pattern, $name ) ) {
+					return true;
+				}
+			}
+		}
+
+		return false;
 	}
 
 	/**
