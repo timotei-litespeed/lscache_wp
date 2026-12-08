@@ -83,7 +83,7 @@ class Optimax extends Cloud_Queue_Svc {
 	private $_sheets = [];
 
 	/**
-	 * The queue item this cron run sent last: queue key => item.
+	 * The queue items this cron run sent: queue key => item.
 	 *
 	 * @var array
 	 */
@@ -632,12 +632,14 @@ class Optimax extends Cloud_Queue_Svc {
 	/**
 	 * Build the request body for Cloud::post, and mark the queue item as sent (_queue_vary()).
 	 *
+	 * @since 8.0 Notes every item a run sends, not only the last.
+	 *
 	 * @param string $queue_k Queue key.
 	 * @param array  $v       Queue item.
 	 * @return array
 	 */
 	protected function _build_payload( $queue_k, $v ) {
-		$this->_last_sent = [ $queue_k => $v ];
+		$this->_last_sent[ $queue_k ] = $v;
 
 		// From here QUIC.cloud builds the page as it is now: a later render no longer replaces the one the build is compared with (_queue_vary()).
 		$queue = $this->load_queue( 'optimax' );

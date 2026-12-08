@@ -219,6 +219,8 @@ abstract class Cloud_Queue_Svc extends Base {
 	 * Cron loop. Walks the queue, honors throttling, and dispatches each item
 	 * to _send_req().
 	 *
+	 * @since 8.0 A try_later waits on its own item; the run goes on, 10 waits at most.
+	 *
 	 * @param bool $keep_going Process the whole queue when true.
 	 * @return void
 	 */
@@ -253,7 +255,13 @@ abstract class Cloud_Queue_Svc extends Base {
 			}
 		}
 
+		$waits = 0;
 		foreach ( $this->_queue as $k => $v ) {
+			// QUIC.cloud asked this item to wait (try_later): the next one may go meanwhile.
+			if ( is_array( $v ) && ! empty( $v['try_after'] ) && $v['try_after'] > time() ) {
+				continue;
+			}
+
 			if ( ! $this->_valid_queue_item( $k, $v ) ) {
 				self::debug( 'invalid queue item, dropping [tag] ' . $k );
 				$this->_queue = $this->load_queue( $type );
@@ -284,17 +292,30 @@ abstract class Cloud_Queue_Svc extends Base {
 			}
 
 			if ( is_array( $res ) && ! empty( $res['try_later'] ) ) {
-				$ttl                             = (int) $res['try_later'];
-				$next_run_time                   = time() + $ttl;
-				$this->_summary[ $next_run_key ] = $next_run_time;
-				self::save_summary();
-				self::debug( 'Set next ' . $type . ' cron run after ' . $ttl . ' seconds (at ' . gmdate( 'Y-m-d H:i:s', $next_run_time ) . ')' );
-				return;
+				// The wait is this item's own, and the run goes on. A try_later can be service-wide, so a run stops after 10.
+				$ttl          = max( (int) $res['try_later'], 10 );
+				$this->_queue = $this->load_queue( $type );
+				if ( isset( $this->_queue[ $k ] ) ) {
+					$this->_queue[ $k ]['try_after'] = time() + $ttl;
+					$this->save_queue( $type, $this->_queue );
+				}
+				self::debug( 'try_later: item waits ' . $ttl . ' seconds' );
+				if ( ++$waits >= 10 ) {
+					return;
+				}
+				continue;
 			}
 
 			if ( ! $keep_going ) {
 				return;
 			}
+		}
+
+		// Every item left is waiting: the cron comes back at the earliest wait, 15 minutes at most.
+		$try_after = array_filter( array_map( 'intval', array_column( $this->load_queue( $type ), 'try_after' ) ) );
+		if ( $try_after ) {
+			$this->_summary[ $next_run_key ] = min( min( $try_after ), time() + 900 );
+			self::save_summary();
 		}
 	}
 

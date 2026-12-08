@@ -329,12 +329,13 @@ trait Cloud_Request {
 	 * Mark the request successful if the response status is ok
 	 *
 	 * @since  3.0
+	 * @since  8.0 A rate-limited queue service returns 'svc_hot', so its item is kept.
 	 *
 	 * @param array|mixed $response    WP HTTP API response.
 	 * @param string      $service     Service name.
 	 * @param string      $service_tag Service tag including action.
 	 * @param string      $server      Server URL.
-	 * @return array|false Parsed JSON array or false on failure.
+	 * @return array|string|false Parsed JSON array, 'svc_hot' when a queue service is rate limited, or false on failure.
 	 */
 	private function _parse_response( $response, $service, $service_tag, $server ) {
 		// If show the error or not if failed
@@ -414,7 +415,8 @@ trait Cloud_Request {
 				self::debugErr( 'Cloud server rate limit exceeded.' );
 				$msg = __( 'Cloud server refused the current request due to rate limiting. Please try again later.', 'litespeed-cache' );
 				Admin_Display::error( $msg );
-				return false;
+				// A queue service pauses its run and keeps its item.
+				return in_array( $service_tag, self::$_queue_svc_set, true ) ? 'svc_hot' : false;
 			}
 
 			if ( 'heavy_load' === $json['_code'] || 'redetect_node' === $json['_code'] ) {
