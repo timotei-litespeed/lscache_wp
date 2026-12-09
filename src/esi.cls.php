@@ -215,7 +215,8 @@ class ESI extends Root {
 
 		foreach ($this->_nonce_actions as $k => $v) {
 			if (strpos($k, '*') !== false) {
-				if (preg_match('#' . $k . '#iU', $action)) {
+				// Anchored: `woocommerce_*` must not match `ccb_woocommerce_payment`.
+				if (preg_match('#^' . $k . '#iU', $action)) {
 					return $v;
 				}
 			} elseif ($k == $action) {
