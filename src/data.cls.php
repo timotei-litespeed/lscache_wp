@@ -44,6 +44,16 @@ class Data extends Root {
 	];
 
 	/**
+	 * Set when an upgrade function was not loaded: this request upgrades nothing more.
+	 *
+	 * On multisite the blog and the network upgrade in the same request, and a committed network
+	 * version stops the blog from upgrading later, so neither may finish without the other.
+	 *
+	 * @var bool
+	 */
+	private $_updater_missing = false;
+
+	/**
 	 * Map from URL-file type to integer code.
 	 *
 	 * @var array<string,int>
@@ -126,7 +136,7 @@ class Data extends Root {
 	public function conf_upgrade( $ver ) {
 		// Skip count check if `Use Primary Site Configurations` is on (deprecated note kept intentionally).
 
-		if ( $this->_get_upgrade_lock() ) {
+		if ( $this->_updater_missing || $this->_get_upgrade_lock() ) {
 			return;
 		}
 
@@ -143,6 +153,9 @@ class Data extends Root {
 			if ( version_compare( $ver, $k, '<' ) ) {
 				foreach ( $v as $v2 ) {
 					self::debug( "Updating [ori_v] $ver \t[to] $k \t[func] $v2" );
+					if ( ! $this->_can_run_updater( $v2 ) ) {
+						return;
+					}
 					call_user_func( $v2 );
 				}
 			}
@@ -187,7 +200,7 @@ class Data extends Root {
 	 * @return bool Whether the upgrade completed.
 	 */
 	public function conf_site_upgrade( $ver ) {
-		if ( $this->_get_upgrade_lock() ) {
+		if ( $this->_updater_missing || $this->_get_upgrade_lock() ) {
 			return false;
 		}
 
@@ -199,6 +212,9 @@ class Data extends Root {
 			if ( version_compare( $ver, $k, '<' ) ) {
 				foreach ( $v as $v2 ) {
 					self::debug( "Updating site [ori_v] $ver \t[to] $k \t[func] $v2" );
+					if ( ! $this->_can_run_updater( $v2 ) ) {
+						return false;
+					}
 					call_user_func( $v2 );
 				}
 			}
@@ -226,6 +242,27 @@ class Data extends Root {
 		Purge::purge_all();
 
 		return true;
+	}
+
+	/**
+	 * Whether an upgrade function is loaded; when it is not, release the lock so the next request retries.
+	 *
+	 * While the plugin files are being replaced (or OPcache still serves the old ones), the function list and
+	 * data.upgrade.func.php can be from different versions. Calling a missing function is fatal and would
+	 * leave the lock in place for an hour.
+	 *
+	 * @since 7.9.5
+	 * @param string $func Upgrade function name.
+	 * @return bool
+	 */
+	private function _can_run_updater( $func ) {
+		if ( is_callable( $func ) ) {
+			return true;
+		}
+		self::debug( "Upgrade function $func is not loaded, will retry on the next request" );
+		$this->_updater_missing = true;
+		$this->_set_upgrade_lock( false );
+		return false;
 	}
 
 	/**
