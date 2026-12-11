@@ -177,6 +177,7 @@ class FPO_Sync {
 				unset( $attrs['href'] );
 			}
 
+			$hole = self::hole_open( $name, $attrs, $tok );
 			$line = $name;
 			foreach ( $attrs as $attr => $val ) {
 				$line .= ' ' . $attr;
@@ -188,8 +189,8 @@ class FPO_Sync {
 				}
 			}
 			$line .= $sheet;
-			$hole  = self::hole_open( $name, $attrs, $tok );
-			$line .= $hole ? ' hole' : '';
+			// A hole's wrapper is design by what it is: a rotator may name the picked ad on it (WP QUADS ads in content).
+			$line = $hole ? $name . ' hole ' . $hole['key'] : $line;
 			if ( isset( $tok['inner'] ) ) {
 				if ( 'title' === $name ) {
 					$text = self::norm_text( $tok['inner'] );
@@ -269,8 +270,6 @@ class FPO_Sync {
 	/**
 	 * A hole opened by this tag: a block whose content the site picks anew on each render, so the design leaves it out.
 	 *
-	 * AdRotate's group (`<div class="g g-13">`) holds one of the group's adverts, chosen at random in PHP.
-	 *
 	 * @since 7.9.6
 	 * @param string $name  Tag name.
 	 * @param array  $attrs Its attributes.
@@ -278,18 +277,54 @@ class FPO_Sync {
 	 * @return array|null `key`, `start` (where its content starts) and `depth`; null for no hole.
 	 */
 	private static function hole_open( $name, $attrs, $tok ) {
-		if ( 'div' !== $name || empty( $attrs['class'] ) ) {
-			return null;
-		}
-		$classes = preg_split( '~\s+~', trim( $attrs['class'] ), -1, PREG_SPLIT_NO_EMPTY );
-		if ( ! in_array( 'g', $classes, true ) || ! preg_grep( '~^g-\d+$~', $classes ) ) {
+		$key = 'div' === $name ? self::hole_key( $attrs ) : '';
+		if ( '' === $key ) {
 			return null;
 		}
 		return [
-			'key'   => 'div.' . implode( '.', $classes ),
+			'key'   => $key,
 			'start' => $tok['offset'] + strlen( $tok['raw'] ),
 			'depth' => 1,
 		];
+	}
+
+	/**
+	 * The ad rotator whose block a `div` opens, each picking the ad in PHP on every render; '' for none.
+	 *
+	 * @since 7.9.6
+	 * @param array $attrs The `div`'s attributes.
+	 * @return string
+	 */
+	private static function hole_key( $attrs ) {
+		$classes = preg_split( '~\s+~', trim( $attrs['class'] ?? '' ), -1, PREG_SPLIT_NO_EMPTY );
+		// AdRotate: a group (`g g-13`) holds one of its adverts.
+		if ( in_array( 'g', $classes, true ) && preg_grep( '~^g-\d+$~', $classes ) ) {
+			return 'adrotate ' . implode( ' ', $classes );
+		}
+		// WP QUADS: an ad (`quads-location quads-ad<id>`); a random ad holds the picked one, in content it is the picked one.
+		if ( in_array( 'quads-location', $classes, true ) ) {
+			return 'quads';
+		}
+		// Advanced Ads: each ad in a region whose id is the site's prefix and a random number; a random group shows one of its ads there.
+		$prefix = self::advads_prefix();
+		if ( '' !== $prefix && isset( $attrs['id'] ) && preg_match( '~^' . preg_quote( $prefix, '~' ) . '\d+$~', $attrs['id'] ) ) {
+			return 'advanced-ads';
+		}
+		return '';
+	}
+
+	/**
+	 * Advanced Ads' prefix for its ids and classes (its setting, else derived from the site's host); '' without the plugin.
+	 *
+	 * @since 7.9.6
+	 * @return string
+	 */
+	private static function advads_prefix() {
+		static $prefix = null;
+		if ( null === $prefix ) {
+			$prefix = function_exists( 'wp_advads' ) && is_callable( [ wp_advads(), 'get_frontend_prefix' ] ) ? (string) wp_advads()->get_frontend_prefix() : '';
+		}
+		return $prefix;
 	}
 
 	/**
