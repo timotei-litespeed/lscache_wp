@@ -34,7 +34,7 @@ class FPO_Sync {
 	/**
 	 * Fingerprint format. A stored fingerprint of another format is recorded again, never compared.
 	 */
-	const VERSION = 14;
+	const VERSION = 15;
 
 	/**
 	 * Nonces left out of every comparison (value => `#`, ignore_nonces()): they change with the nonce tick, never by an edit.
@@ -165,6 +165,9 @@ class FPO_Sync {
 				unset( $attrs['href'] );
 			}
 
+			// A generated id repeated in the element's other attributes changes with it (WoodMart: `id="brands_1234" class="slider-brands_1234"`).
+			$own_id = isset( $attrs['id'] ) && preg_match( '~\d~', $attrs['id'] ) ? $attrs['id'] : '';
+
 			$line = $name;
 			foreach ( $attrs as $attr => $val ) {
 				$line .= ' ' . $attr;
@@ -172,7 +175,7 @@ class FPO_Sync {
 					$items[] = [ self::TYPE_ATTR, $val, $attr ];
 				} elseif ( 'value' !== $attr && false === strpos( $attr, 'nonce' ) && ! in_array( $attr, self::ID_ATTRS, true ) ) {
 					// A `value`, a nonce and an element id change between renders of the same page: only the name is design.
-					$line .= '=' . self::mask( $val );
+					$line .= '=' . self::mask( '' !== $own_id ? str_replace( $own_id, '#', $val ) : $val );
 				}
 			}
 			$line .= $sheet;
