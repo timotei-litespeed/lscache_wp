@@ -1273,7 +1273,7 @@ class FPO_Pages extends Root {
 	 * Where one vary's side file lives: a `.json` beside the builds (so Purge All takes it), and a dotfile that is never served, as it may hold a visitor's render.
 	 *
 	 * @since 7.9.5
-	 * @param string $prefix  `queued` render, `sync` snapshot or builder `sheets` copies.
+	 * @param string $prefix  `queued` render, `sync` snapshot, builder `sheets` copies or a design `seen` once.
 	 * @param string $url_tag Page identity.
 	 * @param string $vary    Raw vary.
 	 * @return string
@@ -1361,6 +1361,38 @@ class FPO_Pages extends Root {
 		// Read on a page change and on the FPO page only: not loaded with every request.
 		add_option( self::name( 'changes' ), '', '', 'no' );
 		self::update_option( 'changes', $changes );
+	}
+
+	/**
+	 * Whether one vary's new design is confirmed: its last render showed the same one. A first sighting is noted instead.
+	 *
+	 * A render in transition shows a design no later render repeats: Elementor's first render after it regenerates its CSS
+	 * links the same stylesheets elsewhere and adds a few. Sent to QUIC.cloud, it rebuilds a page that did not change.
+	 * A page that shows another design on every render is not kept waiting: its third one counts as confirmed.
+	 *
+	 * @since 7.9.6
+	 * @param string $url_tag Page identity.
+	 * @param string $vary    Raw vary.
+	 * @param string $design  FPO_Sync::fingerprint() design of this render; '' when it matches the build: the sighting is forgotten.
+	 * @return bool
+	 */
+	public function design_seen( $url_tag, $vary, $design ) {
+		$file = $this->_side_file( 'seen', $url_tag, $vary );
+		$seen = file_exists( $file ) ? (array) self::_read_json( $file ) : [];
+		if ( '' === $design ) {
+			if ( $seen ) {
+				self::_rm( $file );
+			}
+			return false;
+		}
+
+		$times = (int) ( $seen['times'] ?? 0 ) + 1;
+		// Unwritable: the design cannot be confirmed later, so it counts now.
+		if ( ( isset( $seen['design'] ) && $seen['design'] === $design ) || $times > 2 || ! self::_write_json( $file, [ 'design' => $design, 'times' => $times ] ) ) {
+			self::_rm( $file );
+			return true;
+		}
+		return false;
 	}
 
 	/**

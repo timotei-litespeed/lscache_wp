@@ -76,6 +76,13 @@ class FPO extends Cloud_Queue_Svc {
 	private $_paused = 0;
 
 	/**
+	 * Whether this request's render showed a new design for the first time (_sync()): it waits for the next render, uncached.
+	 *
+	 * @var bool
+	 */
+	private $_unconfirmed = false;
+
+	/**
 	 * This request's local stylesheets as a sync may show them (FPO_Sync::sheet_changes(), set by _same_sheets()).
 	 *
 	 * @var array
@@ -1277,6 +1284,14 @@ class FPO extends Cloud_Queue_Svc {
 					if ( ! self::_can_queue() ) {
 						return false;
 					}
+					// A new design seen once: not cached, so the next visitor's render confirms it or shows the build's design again.
+					if ( $this->_unconfirmed ) {
+						Control::set_nocache_hard( 'FPO new design seen once' );
+						// Cache control was sent before serve() runs (_bypass_reason()): send it again, as Tag::add() does its header.
+						@header( $this->cls( 'Control' )->output() ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+						Core::comment( 'FPO waiting: page change seen once' );
+						return false;
+					}
 					// Changed too often (_to_qc()): the build stays, unused, and nothing is queued until its pause ends.
 					if ( $this->_paused ) {
 						// This response is cached without FPO: purge it when the pause ends, or it would stay for the cache's whole TTL.
@@ -1619,9 +1634,17 @@ class FPO extends Cloud_Queue_Svc {
 					self::debug2( 'sync: stylesheet changed ' . $note );
 				}
 			}
+			// A render in transition shows a design no later render repeats: only one the next render shows too goes to QUIC.cloud.
+			if ( self::_can_queue() && ! $pages->design_seen( $url_tag, $vary, $now['design'] ) ) {
+				self::debug( 'sync: new design seen once, waiting for the next render to confirm it' );
+				$this->_unconfirmed = true;
+				return false;
+			}
 			$this->_design_changed = true;
 			return $this->_to_qc( $url_tag, $vary, 'design: ' . $where );
 		}
+		// The build's design again: a design seen once was a render in transition.
+		$pages->design_seen( $url_tag, $vary, '' );
 
 		$changed = FPO_Sync::changed_item( $old['items'], $now['items'] );
 
