@@ -30,11 +30,12 @@ class FPO_Sync {
 	const TYPE_META = 'm';
 	const TYPE_ATTR = 'd';
 	const TYPE_JSON = 'j';
+	const TYPE_HOLE = 'b';
 
 	/**
 	 * Fingerprint format. A stored fingerprint of another format is recorded again, never compared.
 	 */
-	const VERSION = 14;
+	const VERSION = 15;
 
 	/**
 	 * Nonces left out of every comparison (value => `#`, ignore_nonces()): they change with the nonce tick, never by an edit.
@@ -119,7 +120,18 @@ class FPO_Sync {
 		$classes = self::page_classes( $tokens );
 		$skel    = [];
 		$items   = [];
+		$hole    = null;
 		foreach ( $tokens as $tok ) {
+			// Inside a hole: its whole content is one item, written at its close tag.
+			if ( $hole ) {
+				$hole = self::hole_step( $hole, $tok, $html );
+				if ( isset( $hole['raw'] ) ) {
+					$items[] = [ self::TYPE_HOLE, $hole['raw'], $hole['key'] ];
+					$hole    = null;
+				} else {
+					continue;
+				}
+			}
 			if ( 'tag' !== $tok['kind'] ) {
 				$text = 'text' === $tok['kind'] ? self::norm_text( $tok['raw'] ) : '';
 				if ( '' !== $text ) {
@@ -176,6 +188,8 @@ class FPO_Sync {
 				}
 			}
 			$line .= $sheet;
+			$hole  = self::hole_open( $name, $attrs, $tok );
+			$line .= $hole ? ' hole' : '';
 			if ( isset( $tok['inner'] ) ) {
 				if ( 'title' === $name ) {
 					$text = self::norm_text( $tok['inner'] );
@@ -253,6 +267,51 @@ class FPO_Sync {
 	}
 
 	/**
+	 * A hole opened by this tag: a block whose content the site picks anew on each render, so the design leaves it out.
+	 *
+	 * AdRotate's group (`<div class="g g-13">`) holds one of the group's adverts, chosen at random in PHP.
+	 *
+	 * @since 7.9.6
+	 * @param string $name  Tag name.
+	 * @param array  $attrs Its attributes.
+	 * @param array  $tok   The tag's token.
+	 * @return array|null `key`, `start` (where its content starts) and `depth`; null for no hole.
+	 */
+	private static function hole_open( $name, $attrs, $tok ) {
+		if ( 'div' !== $name || empty( $attrs['class'] ) ) {
+			return null;
+		}
+		$classes = preg_split( '~\s+~', trim( $attrs['class'] ), -1, PREG_SPLIT_NO_EMPTY );
+		if ( ! in_array( 'g', $classes, true ) || ! preg_grep( '~^g-\d+$~', $classes ) ) {
+			return null;
+		}
+		return [
+			'key'   => 'div.' . implode( '.', $classes ),
+			'start' => $tok['offset'] + strlen( $tok['raw'] ),
+			'depth' => 1,
+		];
+	}
+
+	/**
+	 * Follow one token inside a hole: its `div` depth, and its content once the token closes it.
+	 *
+	 * @since 7.9.6
+	 * @param array  $hole hole_open().
+	 * @param array  $tok  Token.
+	 * @param string $html The tokenized HTML.
+	 * @return array The hole, with `raw` (its content) when this token closes it.
+	 */
+	private static function hole_step( $hole, $tok, $html ) {
+		if ( 'tag' === $tok['kind'] && 'div' === ltrim( $tok['name'], '/' ) ) {
+			$hole['depth'] += '/' === $tok['name'][0] ? -1 : 1;
+		}
+		if ( ! $hole['depth'] ) {
+			$hole['raw'] = (string) substr( $html, $hole['start'], $tok['offset'] - $hole['start'] );
+		}
+		return $hole;
+	}
+
+	/**
 	 * An item as compared: without per-render values (ids, `uniqid()` tokens, nonces, unset JSON keys, next-gen suffixes).
 	 *
 	 * @since 7.9.5
@@ -314,7 +373,18 @@ class FPO_Sync {
 		$preloaded  = [];
 		$in_picture = 0;
 		$in_pre     = 0;
+		$hole       = null;
 		foreach ( $tokens as $tok ) {
+			// A hole's content is replaced whole: nothing inside it is looked up on its own.
+			if ( $hole ) {
+				$hole = self::hole_step( $hole, $tok, $html );
+				if ( isset( $hole['raw'] ) ) {
+					$found[ self::TYPE_HOLE ][ $hole['key'] ][] = [ 'raw' => $hole['raw'], 'offset' => $hole['start'] ];
+					$hole = null;
+				} else {
+					continue;
+				}
+			}
 			if ( 'text' === $tok['kind'] ) {
 				$found[ self::TYPE_TEXT ][ self::norm_text( $tok['raw'] ) ][] = $tok + [ 'pre' => $in_pre > 0 ];
 			}
@@ -330,6 +400,7 @@ class FPO_Sync {
 				continue;
 			}
 			$attrs = self::attrs( $tok['raw'] );
+			$hole  = self::hole_open( $name, $attrs, $tok );
 			if ( 'img' === $name ) {
 				$found[ self::TYPE_IMG ][ self::img_key( $attrs ) ][] = $tok + [ 'in_picture' => $in_picture > 0 ];
 				continue;
@@ -414,6 +485,11 @@ class FPO_Sync {
 				$lead = strspn( $tok['raw'], $ws );
 				$tail = strlen( $tok['raw'] ) - strlen( rtrim( $tok['raw'], $ws ) );
 				$repl = substr( $tok['raw'], 0, $lead ) . str_replace( "\xc2\xa0", '&nbsp;', htmlspecialchars( $val, ENT_NOQUOTES | ENT_SUBSTITUTE, 'UTF-8' ) ) . ( $lead < strlen( $tok['raw'] ) ? substr( $tok['raw'], -$tail, $tail ) : '' );
+			} elseif ( self::TYPE_HOLE === $type ) {
+				// This render's content, its images linked as the build links them.
+				$repl = preg_replace_callback( '~<img\b[^>]*>~i', function ( $m ) use ( $img_tag ) {
+					return call_user_func( $img_tag, $m[0] );
+				}, $val );
 			} elseif ( self::TYPE_JSON === $type && false !== strpos( (string) $val, '<' ) ) {
 				// Written raw into a `<script>`: a value holding `<` could end it. A price has none.
 				self::$why = 'price holds <';
