@@ -324,6 +324,9 @@ abstract class Cloud_Queue_Svc extends Base {
 			}
 		}
 
+		// Max pages per run QUIC.cloud accepts for building; collecting finished results doesn't count. 0: no limit.
+		$max_new = (int) apply_filters( 'litespeed_queue_max_new', 0, $type );
+
 		foreach ( $this->_queue as $k => $v ) {
 			if ( ! $this->_valid_queue_item( $k, $v ) ) {
 				self::debug( 'invalid queue item, dropping [tag] ' . $k );
@@ -370,6 +373,11 @@ abstract class Cloud_Queue_Svc extends Base {
 					}
 				}
 				self::debug( 'try_later ' . (int) $res['try_later'] . 's [request] ' . substr( hash( 'sha256', (string) $k ), 0, 12 ) );
+
+				if ( $max_new > 0 && --$max_new < 1 ) {
+					self::debug( 'Max pages per run reached' );
+					return;
+				}
 			}
 		}
 	}
