@@ -39,7 +39,7 @@ class File {
 	 */
 	public static function build_static_dir_htaccess() {
 		// All sites in a network share this file, so the rewrite target must not depend on the current blog.
-		$home_path = parse_url(is_multisite() ? network_home_url('/') : home_url('/'), PHP_URL_PATH);
+		$home_path = parse_url(is_multisite() ? network_home_url('/') : get_option('home'), PHP_URL_PATH);
 		if (!is_string($home_path) || '' === $home_path) {
 			$home_path = '/';
 		}
