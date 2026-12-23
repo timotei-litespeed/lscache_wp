@@ -1460,12 +1460,17 @@ class Crawler extends Root {
 			if ( 'Existed' === $reason ) {
 				$reason = __( 'Previously existed in blocklist', 'litespeed-cache' );
 			}
+			// cURL code 0: timeout or failed connection.
+			$no_response = '0' === $reason;
+			if ( $no_response ) {
+				$reason = __( 'No response (timeout or connection failed)', 'litespeed-cache' );
+			}
 			if ( ctype_digit( (string) $v ) ) {
 				// Counting marker: failed N time(s), still retrying.
 				$class  = 'warning';
-				$reason = $reason
+				$reason = $reason && ! $no_response
 					? sprintf( __( 'Failed %1$s time(s) (HTTP %2$s), still retrying', 'litespeed-cache' ), $v, $reason )
-					: sprintf( __( 'Failed %s time(s), still retrying', 'litespeed-cache' ), $v );
+					: ( $no_response ? $reason . '. ' : '' ) . sprintf( __( 'Failed %s time(s), still retrying', 'litespeed-cache' ), $v );
 			} else {
 				$class = isset( $_status_list[ $v ] ) ? $_status_list[ $v ] : 'default';
 			}
