@@ -267,14 +267,14 @@ class Purge extends Base {
 	}
 
 	/**
-	 * Purge All for a configured hook: only an administrator, cron or CLI also purges the generated files, object cache and OPcache.
+	 * Purge All for a configured hook: only an administrator, cron or CLI also purges the generated files. The object cache and OPcache are kept.
 	 *
 	 * @since 7.9.5
 	 * @return void
 	 */
 	public static function purge_all_by_hook() {
 		if ( defined( 'LITESPEED_CLI' ) || wp_doing_cron() || ( did_action( 'plugins_loaded' ) && current_user_can( 'manage_options' ) ) ) {
-			self::purge_all();
+			self::cls()->_purge_all( false, false );
 		} else {
 			self::purge_all_lscache();
 		}
@@ -285,14 +285,15 @@ class Purge extends Base {
 	 *
 	 * @since 2.2
 	 * @param string|false $reason Optional log string.
+	 * @param bool         $shared Whether to flush the object cache and OPcache too.
 	 * @return void
 	 */
-	private function _purge_all( $reason = false ) {
+	private function _purge_all( $reason = false, $shared = true ) {
 		$this->_purge_all_lscache( true );
 		$this->_purge_all_cssjs( true );
 		$this->_purge_all_localres( true );
 		// Shared backend flushes require explicit network authority, including during site cron.
-		$shared = ! is_multisite() || defined( 'LITESPEED_CLI' ) || ( defined( 'LSWCP_EMPTYCACHE' ) && LSWCP_EMPTYCACHE ) || ( did_action( 'plugins_loaded' ) && current_user_can( 'manage_network_options' ) );
+		$shared = $shared && ( ! is_multisite() || defined( 'LITESPEED_CLI' ) || ( defined( 'LSWCP_EMPTYCACHE' ) && LSWCP_EMPTYCACHE ) || ( did_action( 'plugins_loaded' ) && current_user_can( 'manage_network_options' ) ) );
 		if ( $shared ) {
 			$this->_purge_all_object( true );
 			defined( 'LITESPEED_CLI' ) || $this->purge_all_opcache( true );
