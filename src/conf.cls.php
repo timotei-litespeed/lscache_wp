@@ -133,6 +133,11 @@ class Conf extends Base {
 				define( 'LSCWP_CUR_V', $ver );
 			}
 
+			// Without a hash no vary cookie is sent, so logged-in users would get the guest cache.
+			if ( ! $this->conf( self::HASH ) ) {
+				$this->set_conf( self::HASH, self::ensure_blog_hash( get_current_blog_id() ) );
+			}
+
 			/**
 			 * Upgrade conf
 			 */
@@ -357,10 +362,10 @@ class Conf extends Base {
 	}
 
 	/**
-	 * Read the primary blog's HASH on multisite, adding it only when absent.
+	 * Read a blog's HASH, creating it when absent or empty.
 	 *
 	 * @param int $blog_id Owning blog ID.
-	 * @return string Empty when the stored value is empty or invalid.
+	 * @return string Empty when the stored value is invalid or can not be saved.
 	 */
 	public static function ensure_blog_hash( $blog_id ) {
 		$switched = get_current_blog_id() !== (int) $blog_id;
@@ -371,6 +376,9 @@ class Conf extends Base {
 			$hash = self::get_option( self::HASH, false );
 			if ( false === $hash ) {
 				self::add_option( self::HASH, Str::rrand( 32 ) );
+				$hash = self::get_option( self::HASH, '' );
+			} elseif ( '' === $hash ) {
+				self::update_option( self::HASH, Str::rrand( 32 ) );
 				$hash = self::get_option( self::HASH, '' );
 			}
 		} finally {
