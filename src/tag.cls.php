@@ -278,6 +278,7 @@ class Tag extends Root {
 			} elseif (is_singular()) {
 				// $this->is_singular = $this->is_single || $this->is_page || $this->is_attachment;
 				$tags[] = self::TYPE_POST . $queried_obj_id;
+				self::add_private(self::TYPE_POST . $queried_obj_id); // To purge a visitor's private copy
 
 				if (is_page()) {
 					$tags[] = self::TYPE_PAGES;

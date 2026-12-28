@@ -671,9 +671,14 @@ class Vary extends Root {
 	 * Mark current user as commenter (called on comment submit).
 	 *
 	 * @since 1.1.6
+	 * @param \WP_Comment|null $comment Submitted comment.
 	 * @return void
 	 */
-	public function append_commenter() {
+	public function append_commenter( $comment = null ) {
+		// The visitor's private copy of the post doesn't have the new comment.
+		if ( $comment ) {
+			Purge::add_private( Tag::TYPE_POST . $comment->comment_post_ID );
+		}
 		$this->add_commenter( true );
 	}
 
@@ -686,8 +691,8 @@ class Vary extends Root {
 	 * @return void
 	 */
 	private function add_commenter( $from_redirect = false ) {
-		// If the cookie is lost somehow, set it.
-		if ( 'commenter' !== self::has_vary() ) {
+		// If the cookie is lost somehow, set it. Logged-in users have their own vary, so only on submit.
+		if ( 'commenter' !== self::has_vary() && ( $from_redirect || ! Router::is_logged_in() ) ) {
 			self::debug( 'Add commenter' );
 
 			// Save commenter status only for current domain path.
@@ -709,6 +714,8 @@ class Vary extends Root {
 		if ( 'commenter' === self::has_vary() ) {
 			self::debug( 'Remove commenter' );
 			$this->_cookie( false, false, self::_relative_path() );
+			// OpenLiteSpeed has no SCRIPT_URL, so also clear the cookie on the current path.
+			$this->_cookie( false, false, strtok( wp_unslash( $_SERVER['REQUEST_URI'] ), '?,;' ) ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput
 		}
 	}
 
