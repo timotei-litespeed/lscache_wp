@@ -294,7 +294,7 @@ class Placeholder extends Base {
 		}
 
 		$background = htmlspecialchars( 'background:url("' . str_replace( [ '"', '\\' ], '', $placeholder ) . '") center/cover no-repeat;' );
-		return '<img style="' . $background . str_replace( '"', '&quot;', $style ) . '" onload="this.style.background=\'\'"' . substr( Utility::remove_attr( $html, 'style' ), 4 );
+		return '<img style="' . $background . str_replace( '"', '&quot;', $style ) . '" data-litespeed-placeholder="1"' . substr( Utility::remove_attr( $html, 'style' ), 4 );
 	}
 
 	/**

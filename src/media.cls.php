@@ -1049,6 +1049,11 @@ class Media extends Root {
 
 		if ( $cfg_lazy ) {
 			$this->content = Utility::html_replace( $html_list_ori, $html_list, $this->content );
+
+			// Remove each placeholder once its image has loaded; an inline `onload` breaks the WordPress Interactivity API.
+			if ( strpos( $this->content, ' data-litespeed-placeholder="1"' ) ) {
+				$this->content = Utility::insert_before_last_tag( $this->content, '</head>', '<script data-no-optimize="1">document.addEventListener("load",function(e){e.target.matches&&e.target.matches("[data-litespeed-placeholder]")&&(e.target.style.background="")},true)</script>' );
+			}
 		}
 
 		// iframe lazy load.
